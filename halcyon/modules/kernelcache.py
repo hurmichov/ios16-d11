@@ -63,23 +63,47 @@ class Kernelcache:
 
 # ---------------------------------------------------------------- payload -> macho
 
+def _pyimg4_macho(data: bytes) -> bytes | None:
+    """Decompress an IM4P with pyimg4 if it's installed. Handles lzfse and lzss
+    uniformly and is more reliable than shelling out to the lzfse CLI."""
+    try:
+        import pyimg4
+    except ImportError:
+        return None
+    try:
+        im4p = pyimg4.IM4P(data)
+        pd = im4p.payload
+        if pd.compression != pyimg4.Compression.NONE:
+            pd.decompress()
+        raw = bytes(pd.data)
+    except Exception:
+        return None
+    return raw if raw[:4] == struct.pack("<I", MH_MAGIC_64) else None
+
+
 def to_macho(data: bytes) -> bytes:
     if data[:4] == struct.pack("<I", MH_MAGIC_64):
         return data
     if data[:1] == b"\x30":  # DER SEQUENCE -> IM4P
+        # Prefer pyimg4 (robust lzfse/lzss); fall back to our parser + lzfse CLI.
+        raw = _pyimg4_macho(data)
+        if raw is not None:
+            return raw
         im = img4.parse_im4p(data)
         kind = im.payload_kind
         if kind == "macho":
             return im.payload
         if kind == "lzfse":
             if not shutil.which("lzfse"):
-                raise KCError("kernelcache is lzfse-compressed; install `lzfse` (dnf install lzfse)")
+                raise KCError("kernelcache is lzfse-compressed; install `lzfse`, "
+                              "or `pip install pyimg4` in the venv")
             p = subprocess.run(["lzfse", "-decode"], input=im.payload, capture_output=True)
             if p.returncode != 0 or p.stdout[:4] != struct.pack("<I", MH_MAGIC_64):
-                raise KCError("lzfse decode failed or did not yield a Mach-O")
+                raise KCError("lzfse decode failed; install pyimg4 (pip install pyimg4) "
+                              "or pre-extract with `pyimg4 im4p extract -i <kc> -o <raw>`")
             return p.stdout
         if kind == "lzss":
-            raise KCError("legacy complzss kernelcache; not supported yet")
+            raise KCError("legacy complzss kernelcache; install pyimg4 to decompress it")
         raise KCError(f"unexpected IM4P payload kind: {kind}")
     raise KCError("not a Mach-O and not an IM4P")
 
