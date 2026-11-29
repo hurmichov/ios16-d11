@@ -239,6 +239,51 @@ def test_kext_extract():
     assert relink.extract_kext(kc_bytes, "com.apple.driver.Nope") is None
 
 
+def build_kext_with_imports(undef_names, abs_off):
+    strtab = b"\0"
+    offs = []
+    for n in undef_names:
+        offs.append(len(strtab))
+        strtab += n.encode() + b"\0"
+    hdr_lcs = 32 + 24
+    stroff = abs_off + hdr_lcs
+    symoff = stroff + len(strtab)
+    nl = b"".join(struct.pack("<IBBHQ", offs[i], 0x00, 0, 0, 0) for i in range(len(undef_names)))
+    symtab = struct.pack("<IIIIII", kernelcache.LC_SYMTAB, 24, symoff, len(undef_names), stroff, len(strtab))
+    hdr = struct.pack("<IIIIIIII", kernelcache.MH_MAGIC_64, 0x0100000C, 0, 0x0b, 1, len(symtab), 0, 0)
+    return hdr + symtab + strtab + nl
+
+
+def test_kext_resolve_B_and_C():
+    from halcyon.modules import relink
+    la = 0xfffffff008800000
+    # kext length is independent of abs_off; compute once then place
+    klen = len(build_kext_with_imports(["_IOLog", "_gone_sym"], 0))
+    import plistlib
+    pd = {"_PrelinkInfoDictionary": [{"CFBundleIdentifier": "com.apple.driver.K",
+                                      "_PrelinkExecutableLoadAddr": la, "_PrelinkExecutableSize": klen}]}
+    plist = plistlib.dumps(pd)
+    kext_off = 32 + 72 + 152 + len(plist)
+    kext = build_kext_with_imports(["_IOLog", "_gone_sym"], kext_off)
+    seg_pt = struct.pack("<II16sQQQQiiII", kernelcache.LC_SEGMENT_64, 72, b"__PRELINK_TEXT",
+                         la, klen, kext_off, klen, 5, 5, 0, 0)
+    sect = struct.pack("<16s16sQQIIIIIIII", b"__info", b"__PRELINK_INFO", 0, len(plist),
+                       32 + 72 + 152, 0, 0, 0, 0, 0, 0, 0)
+    seg_pi = struct.pack("<II16sQQQQiiII", kernelcache.LC_SEGMENT_64, 152, b"__PRELINK_INFO",
+                         0, 0, 0, 0, 3, 3, 1, 0) + sect
+    hdr = struct.pack("<IIIIIIII", kernelcache.MH_MAGIC_64, 0x0100000C, 0, 0x2, 2,
+                      len(seg_pt) + len(seg_pi), 0, 0)
+    kc15 = hdr + seg_pt + seg_pi + plist + kext
+    # kernel16 defines _IOLog but NOT _gone_sym -> category C (missing _gone_sym)
+    kc16_present = make_macho_with_symtab([("_IOLog", 0x0e | 0x01)])
+    r = relink.resolve(kc15, kc16_present, ["com.apple.driver.K"])[0]
+    assert r.imports == 2 and r.missing == ["_gone_sym"] and r.category == "C"
+    # kernel16 defines both -> category B
+    kc16_all = make_macho_with_symtab([("_IOLog", 0x0e | 0x01), ("_gone_sym", 0x0e | 0x01)])
+    r2 = relink.resolve(kc15, kc16_all, ["com.apple.driver.K"])[0]
+    assert r2.missing == [] and r2.category == "B"
+
+
 def test_symtab_counts():
     N_SECT, N_UNDF = 0x0e | 0x01, 0x00  # defined+ext, undefined
     m = make_macho_with_symtab([("_IOLog", N_SECT), ("_kmod_info", N_SECT), ("_undef_sym", N_UNDF)])

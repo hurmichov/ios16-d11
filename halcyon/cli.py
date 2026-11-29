@@ -150,6 +150,31 @@ def cmd_kernel(a, s: Session) -> int:
         print(f"written: {out} ({len(img.data)} bytes)")
         s.event("kernel.extract", bundle=a.id, size=img.size, macho=img.is_macho)
         return 0 if img.is_macho else 1
+    if a.action == "resolve":
+        kc15 = Path(a.kc[0]).read_bytes()
+        kc16 = Path(a.kc[1]).read_bytes()
+        if a.id:
+            bundles = [a.id]
+        else:  # default: the relink candidates (kexts in A but not B)
+            d = kernelcache.diff(kernelcache.parse(kc15, "a"), kernelcache.parse(kc16, "b"))
+            bundles = [k.bundle_id for k in d.only_a]
+        results = relink.resolve(kc15, kc16, bundles)
+        print(f"{'cat':<4}{'imports':>8}{'missing':>9}  bundle")
+        for r in sorted(results, key=lambda x: (x.category, -len(x.missing))):
+            print(f"{r.category:<4}{r.imports:>8}{len(r.missing):>9}  {r.bundle_id}")
+        for r in results:
+            if r.missing:
+                s.event("kernel.resolve", bundle=r.bundle_id, imports=r.imports,
+                        missing=r.missing[:40])
+        worst = [r for r in results if r.category == "C"]
+        print(f"\nB (relinkable): {sum(r.category=='B' for r in results)}   "
+              f"C (KPI gap): {len(worst)}   ?: {sum(r.category=='?' for r in results)}")
+        if a.verbose:
+            for r in worst:
+                print(f"\n{r.bundle_id} missing {len(r.missing)}:")
+                for m in r.missing[:30]:
+                    print(f"  {m}")
+        return 1 if worst else 0
     if a.action == "kexts":
         kc = kernelcache.parse_file(a.kc[0])
         print(f"{kc.source}: filetype={'MH_FILESET' if kc.is_fileset else hex(kc.filetype)} "
@@ -286,10 +311,11 @@ def parser() -> argparse.ArgumentParser:
     sp.set_defaults(fn=cmd_boot_monitor)
 
     sp = sub.add_parser("kernel", help="kernelcache inventory / kext extraction")
-    sp.add_argument("action", choices=["kexts", "diff", "symbols", "extract"])
+    sp.add_argument("action", choices=["kexts", "diff", "symbols", "extract", "resolve"])
     sp.add_argument("kc", nargs="+",
-                    help="kexts/symbols/extract: kernelcache(s); diff: A (iOS15/D11) then B (iOS16 donor)")
-    sp.add_argument("--id", help="extract: kext bundle id, e.g. com.apple.driver.ApplePinotLCD")
+                    help="kexts/symbols/extract: kernelcache(s); diff/resolve: A (iOS15/D11) then B (iOS16 donor)")
+    sp.add_argument("--id", help="extract/resolve: kext bundle id (resolve: omit to scan all relink candidates)")
+    sp.add_argument("-v", "--verbose", action="store_true", help="resolve: list missing symbols for category C")
     sp.add_argument("-o", "--out")
     sp.set_defaults(fn=cmd_kernel)
 
