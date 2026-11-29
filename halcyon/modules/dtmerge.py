@@ -54,6 +54,8 @@ def _prop_value(op: dict) -> bytes:
 def apply(base: dt.DTNode, donor: dt.DTNode | None, ops: list[dict]) -> list[str]:
     log = []
     for i, op in enumerate(ops):
+        if not isinstance(op, dict) or "action" not in op:
+            continue  # skip comment-only entries ({"_comment": ...})
         action = op.get("action")
         path = op.get("path", "")
         if action == "set-compatible":
