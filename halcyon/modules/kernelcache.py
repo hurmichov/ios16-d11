@@ -148,6 +148,26 @@ def _cstr(b: bytes) -> str:
     return b.split(b"\0", 1)[0].decode("utf-8", "replace")
 
 
+_PLIST_HEAD = (b'<?xml version="1.0" encoding="UTF-8"?>'
+               b'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+               b'"http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+               b'<plist version="1.0">')
+
+
+def _normalize_plist(data: bytes) -> bytes:
+    """Apple's __PRELINK_INFO.__info is a bare <dict>...</dict> (no <?xml>/<plist>
+    prolog), which plistlib rejects. Binary plists pass through untouched."""
+    if data[:8] == b"bplist00":
+        return data
+    s = data.strip()
+    if b"<plist" in s[:256]:
+        return s  # already a full plist document
+    end = s.rfind(b"</dict>")  # bare <dict>...</dict> (+ padding): trim then wrap
+    if end != -1:
+        s = s[:end + 7]
+    return _PLIST_HEAD + s + b"</plist>"
+
+
 def _parse_prelink_info(macho: bytes) -> tuple[dict[str, Kext], str | None]:
     """Return (bundle_id -> partial Kext) from __PRELINK_INFO.__info, plus nothing else."""
     magic, cputype, cpusub, ftype, ncmds, sizeofcmds, flags, _ = struct.unpack_from("<IIIIIIII", macho, 0)
@@ -176,7 +196,7 @@ def _parse_prelink_info(macho: bytes) -> tuple[dict[str, Kext], str | None]:
     if not plist_bytes:
         return out, None
     try:
-        info = plistlib.loads(plist_bytes)
+        info = plistlib.loads(_normalize_plist(plist_bytes))
     except Exception:
         return out, None
     entries = info.get("_PrelinkInfoDictionary", info) if isinstance(info, dict) else info

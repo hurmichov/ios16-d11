@@ -121,8 +121,9 @@ def test_bootmon():
     assert s2.first_fatal.category == "panic" and "FAIL" in s2.verdict()
 
 
-def make_kernelcache(entries, prelink, kver=b"Darwin Kernel Version 22.6.0: T8010"):
-    """entries: list[(bundle_id, vmaddr)]; prelink: list[(bundle_id, version, [matches])]."""
+def make_kernelcache(entries, prelink, kver=b"Darwin Kernel Version 22.6.0: T8010", bare_dict=False):
+    """entries: list[(bundle_id, vmaddr)]; prelink: list[(bundle_id, version, [matches])].
+    bare_dict=True emits __PRELINK_INFO as a prolog-less <dict> like real kernelcaches."""
     import plistlib
     # build load commands
     lcs = []
@@ -139,6 +140,10 @@ def make_kernelcache(entries, prelink, kver=b"Darwin Kernel Version 22.6.0: T801
          "IOKitPersonalities": {"p": {"IOProviderClass": m[0]}} if m else {}}
         for b, v, m in prelink]}
     plist = plistlib.dumps(pd)
+    if bare_dict:  # strip <?xml>/<plist> wrapper, keep only <dict>...</dict>
+        a = plist.find(b"<dict")
+        b = plist.rfind(b"</dict>") + 7
+        plist = plist[a:b]
     # layout: header(32) + loadcmds + plist
     seg_size = 72 + 80
     # placeholder; fix section offset after we know total
@@ -172,6 +177,18 @@ def test_kernelcache_inventory():
     assert ids["com.apple.driver.AppleMultitouchSPI"].version == "1.0"
     assert ids["com.apple.driver.AppleMultitouchSPI"].matches == ["AppleMultitouchSPIController"]
     assert kc.kernel_version.startswith("Darwin")
+
+
+def test_kernelcache_bare_dict_prelink():
+    # MH_EXECUTE-style prelink kernelcache with a prolog-less <dict> __info (like real ones)
+    data = make_kernelcache(
+        [], [("com.apple.driver.AppleMultitouchSPI", "1.0", ["AppleMultitouchSPIController"]),
+             ("com.apple.driver.AppleCS42L71Audio", "2.0", [])],
+        bare_dict=True)
+    kc = kernelcache.parse(data, "kc")
+    ids = kc.by_id()
+    assert len(kc.kexts) == 2
+    assert ids["com.apple.driver.AppleMultitouchSPI"].matches == ["AppleMultitouchSPIController"]
 
 
 def test_kernelcache_via_im4p_and_diff():
