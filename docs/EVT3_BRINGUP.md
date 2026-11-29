@@ -29,7 +29,18 @@ Halcyon не содержит эксплойта и загрузчика. checkm
 Страховка на крайний случай: `halcyon restore ipsw/iPhone_5.5_P3_15.8.8_19H422_Restore.ipsw`
 (подписанная 15.8.8 у тебя есть и цела).
 
-## Порядок
+## Скрипт-помощник
+
+`scripts/boot.sh` проходит все шаги ниже с подсказками: проверяет окружение, собирает входы
+(извлекает kernelcache, мёржит DeviceTree), проверяет наличие внешнего стенда и, если его нет,
+печатает что поставить и останавливается (ничего не флешит). Когда стенд есть:
+
+```bash
+source .venv/bin/activate
+GASTER=/path/to/gaster PONGO_LOADER='loader --kc {kc} --dt {dt} --rd {rd}' scripts/boot.sh
+```
+
+Ручной порядок (то же самое):
 
 1. **DFU.** Vol− + Side ~8 c, отпустить Side, держать Vol− ещё ~5 c.
 2. **Проверка:** `python3 -m halcyon device` → `mode: dfu`, `target: YES` (`iPhone9,4`/`d111ap`).
