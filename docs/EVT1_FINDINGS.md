@@ -43,6 +43,27 @@ RootFS iOS 16 разбита на запечатанный системный т
 - Порядок приоритетов для первого загрузочного образа: идентичность + тач + дисплей + Wi-Fi,
   остальное (аудио, Taptic, зарядка) — после первого UI.
 
-## Дальше по EVT1
-Инвентаризация ядра: `halcyon kernel diff` (KernelCache 15 D111 ↔ KernelCache 16 iPad) —
-какие драйверы D111 отсутствуют в ядре 16 (кандидаты на `kext-relink`). → `docs/KEXT_MAP.md`.
+## Карта kext (kernel diff: D111 15 ↔ iPad7 16)
+Ядра A10 — MH_EXECUTE prelink, kext в `__PRELINK_INFO` (bare `<dict>` + CF ID/IDREF).
+«Only in A» = драйверы D111, отсутствующие в ядре 16 → кандидаты на `kext-relink`:
+
+| Группа | Kext | Трек |
+|---|---|---|
+| Дисплей | `ApplePinotLCD` (MIPI-DSI панель) | перенос, приоритет (картинка) |
+| Аудио | `AppleCS42L71Audio`, `AppleCS35L26Amp`, `AppleMaggieARCAudio`, `AppleVirtualMCA`, `IOBorealisOwl` | перенос (как yigitzra1n) |
+| Питание | `AppleD2333PMU`, `AppleChestnutDisplayPMU`, `AppleAD81006` | перенос |
+| Зарядка | `AppleSN2400Charger`, `AppleC26Charger` | перенос |
+| Home/HID | `AppleHomerDriver`, `AppleProxDriver`, `AppleHIDTransportUART` | перенос |
+| Baseband | `AppleBasebandN71`, `AppleBasebandPCIMAVControl`, `AppleBasebandPCIMAVPDP` | research (сотовая), отложить |
+| Не железо | `LSKDIOKit` (FairPlay), `ProvInfoIOKit` | на первый бут не нужны |
+
+**Уже есть в ядре 16 (переносить НЕ надо, только правка DeviceTree):** мультитач
+(`AppleMultitouchSPI`), GPU (AGX), Wi-Fi (BCM), Bluetooth — их нет в «Only in A».
+
+Набор узкий и преимущественно листовой — тот же класс, что успешно релинкал yigitzra1n на A9,
+то есть подход для A10 правдоподобен. Категория каждого (B — релинкуется / C — изменился KPI)
+определяется эмпирически на EVT2/EVT3.
+
+## Статус EVT1 — закрыт
+Есть карта компонентов (`COMPAT_MAP.md`), карта DeviceTree (выше) и карта kext (выше).
+Дальше — EVT2 (`docs/EVT2_PLAN.md`), приоритет первого образа: идентичность + тач + дисплей + Wi-Fi.

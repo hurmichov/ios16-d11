@@ -34,6 +34,11 @@
 
 **Exit:** карта совместимости по каждому пункту HARDWARE.md с оценкой «есть / нужен порт / блокер».
 
+**EVT1 закрыт** (см. `EVT1_FINDINGS.md`): составлены карта компонентов, DeviceTree и kext.
+Переносить: дисплей (`ApplePinotLCD`), аудио (CS42L71/CS35L26/Maggie/VirtualMCA/Owl),
+питание/зарядку (D2333/Chestnut/SN2400/C26), Home/HID. Уже в ядре 16 (только DT): мультитач,
+GPU, Wi-Fi, BT. Baseband и FairPlay — отложены.
+
 ## EVT2 — Build System (на macOS)
 
 - `kernel-patch`, `kext-relink`, `dt-merge`, `trustcache`, `ramdisk`, `rootfs-assemble` (сейчас заглушки)
