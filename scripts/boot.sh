@@ -22,7 +22,10 @@
 set -uo pipefail
 
 # ---- config (override via env) ---------------------------------------------
-IPSW_DIR="${IPSW_DIR:-$HOME/halcyon/ipsw}"
+# IPSWs: prefer ./ipsw (project dir), then ~/halcyon/ipsw. Override with IPSW_DIR=...
+if [ -z "${IPSW_DIR:-}" ]; then
+    if [ -d "ipsw" ]; then IPSW_DIR="ipsw"; else IPSW_DIR="$HOME/halcyon/ipsw"; fi
+fi
 WORK="${WORK:-/tmp/halcyon-boot}"
 HALCYON="${HALCYON:-python3 -m halcyon}"
 BASE_IPSW="${BASE_IPSW:-$(ls "$IPSW_DIR"/*15.8*.ipsw 2>/dev/null | head -1)}"
