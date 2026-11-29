@@ -67,7 +67,14 @@ D11 и описать его в `build-manifest.json`. Загрузка/прош
 **Как:** `hdiutil create` → смонтировать → наполнить (Procursus OpenSSH, launch-демоны) → img4-обёртка.
 **Выход:** два ramdisk-образа + их booter.
 
-## Шаг 7. rootfs-assemble — **[известно по механике / ресёрч по содержимому]**
+## Шаг 7. rootfs-assemble — **[каркас готов / содержимое — ресёрч]**
+Каркас: `scripts/build-rootfs.sh` (macOS). Распаковывает донор 16 в каталог, инспектирует OS-dmg,
+подставляет наши готовые D111-компоненты (DeviceTree/kernelcache/trustcache), и помечает
+research-шаги (BuildManifest-identity под d111, оверлей RootFS + SSV re-seal + Cryptex,
+SEP-less userspace-патчи). Результат — каталог для `turdus_merula -o --allow-unsupport`.
+Ниже — исходная детализация.
+
+### (детализация)
 **Цель:** гибридная RootFS: системный том iOS 16 (донор) + прошивки и правки под D11.
 **Почему именно macOS:** здесь работаем с APFS нативно (`hdiutil attach` донорского dmg,
 `asr` для переноса в новый образ, повторное запечатывание). Под Linux это и был блокир.
