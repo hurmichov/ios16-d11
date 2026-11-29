@@ -1,0 +1,64 @@
+# EVT3 — bring-up: первая загрузка (runbook)
+
+Цель EVT3 — довести ядро 16 до загрузки и классифицировать каждый сбой. Первый результат,
+который считается успехом: **ядро печатает Darwin version и падает** (скорее всего на root
+device) — это и есть «первый бут iOS 16».
+
+## Важно: что Halcyon НЕ делает
+
+Halcyon не содержит эксплойта и загрузчика. checkm8 и pongoOS — **внешние** инструменты,
+ты ставишь их сам на macOS. Halcyon готовит входы (dt-merge, trustcache) и разбирает выход
+(`boot-monitor`, `panic`).
+
+## Стенд (внешнее, поставить на Mac)
+
+- **checkm8** — например `gaster` (или `ipwndfu`): вводит A10 в pwned-DFU. A10 уязвим.
+- **pongoOS** — среда после checkm8; даёт USB-консоль и команды загрузки.
+- **загрузчик образа** — то, что шлёт в pongoOS kernelcache + DeviceTree + ramdisk (стиль
+  turdus_m3rula / Kenneth-loader). Он же выставляет boot-args.
+
+> Собирается это нативно на твоём Хакинтоше (Intel + macOS). USB-маппинг к DFU должен быть
+> стабилен — см. предупреждение в `MACOS_SETUP`/заметке про Хакинтош.
+
+## Безопасность первого бута
+
+Первые попытки — **RAM-boot, во флеш ничего не пишем** (идея из HakiOS). Это значит:
+- риск кирпича минимальный: выключил-включил → снова сток 15.6.1;
+- APFS/bootchain на устройстве не трогаем, это уже персистентная установка (позже).
+
+Страховка на крайний случай: `halcyon restore ipsw/iPhone_5.5_P3_15.8.8_19H422_Restore.ipsw`
+(подписанная 15.8.8 у тебя есть и цела).
+
+## Порядок
+
+1. **DFU.** Vol− + Side ~8 c, отпустить Side, держать Vol− ещё ~5 c.
+2. **Проверка:** `python3 -m halcyon device` → `mode: dfu`, `target: YES` (`iPhone9,4`/`d111ap`).
+3. **checkm8:** запустить `gaster pwn` (по докам инструмента) → pwned-DFU.
+4. **pongoOS:** загрузить pongoOS (по докам checkra1n/pongoOS), получить USB-консоль.
+5. **Собрать входы Halcyon** (EVT2, пока частично):
+   - DeviceTree: `halcyon dt merge --base <DT_D111_15> --recipe profiles/dt-d111-ios16.json --im4p -o dt.im4p`
+   - trustcache: `halcyon trustcache build --macho <подписанные_бинарники> -o tc.img4`
+   - kernelcache 16 (+ патчи/релинк — по мере готовности EVT2).
+6. **Загрузить** kernelcache + dt.im4p + ramdisk через загрузчик в pongoOS, boot-args:
+   `-v debug=0x8 serial=3 sepfw-load-at-boot=0 rd=md0`.
+7. **Снять лог и классифицировать.** Вывод pongoOS/ядра по USB влить в boot-monitor:
+
+   ```bash
+   <консоль_pongoOS> | python3 -m halcyon boot-monitor -v
+   ```
+   либо сохранить в файл и `halcyon boot-monitor --file boot.log -v`.
+   Паники на диске (если дойдёт): `halcyon panic <panic-full.ips>`.
+
+## Чего ждать и как читать
+
+- Дошли до `Darwin Kernel Version` и паника `rootdev` → ядро стартовало, нет RootFS (ожидаемо
+  без шага 5-rootfs). Это **первый бут**. Пример такого лога — `docs/samples/verbose-boot-example.log`.
+- `sep` паника → добавить/проверить `sepfw-load-at-boot=0` и SEP-less флаги DeviceTree.
+- `codesign`/AMFI kill → нужны AMFI-послабления (обычно модуль pongoOS) и trustcache.
+- `boot-monitor` сам разложит сбой по этапам (iboot→kernel→bsd→launchd→ui) и назовёт стенку.
+
+## Цикл EVT3
+
+загрузил → `boot-monitor`/`panic` классифицировал → правка (DeviceTree-рецепт, патчи ядра,
+релинк kext, rootfs) → снова. Категория релинка B/C выясняется именно здесь (статически из
+prelink-ядер не читается — см. `EVT1_FINDINGS.md`).

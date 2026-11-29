@@ -9,7 +9,7 @@ from pathlib import Path
 
 from halcyon import __version__, devices
 from halcyon.modules import (bootmon, build, compat, deps, devicetree, dtmerge, hwdiag,
-                             img4, kernelcache, panic, recovery, relink, sep)
+                             img4, kernelcache, panic, recovery, relink, sep, trustcache)
 from halcyon.modules import device as devmod
 from halcyon.modules.firmware import IPSW
 from halcyon.modules.logs import Session
@@ -241,6 +241,31 @@ def cmd_dt(a, s: Session) -> int:
     return 0
 
 
+def cmd_trustcache(a, s: Session) -> int:
+    if a.action == "show":
+        info = trustcache.parse(Path(a.file).read_bytes())
+        print(f"version={info['version']} uuid={info['uuid']} entries={len(info['entries'])}")
+        for h in info["entries"][:50]:
+            print(f"  {h}")
+        return 0
+    # build
+    hashes = [bytes.fromhex(h) for h in (a.cdhash or [])]
+    for p in a.macho or []:
+        try:
+            hashes.append(trustcache.cdhash(Path(p).read_bytes()))
+            print(f"  {Path(p).name}: {hashes[-1].hex()}")
+        except trustcache.TrustCacheError as e:
+            print(f"  {Path(p).name}: {e}", file=sys.stderr)
+    if not hashes:
+        print("halcyon: no cdhashes (pass --macho <signed> or --cdhash <hex>)", file=sys.stderr)
+        return 2
+    blob = trustcache.build(hashes)
+    Path(a.out).write_bytes(blob)
+    print(f"written: {a.out} ({len(hashes)} entries, {len(blob)} bytes)")
+    s.event("trustcache.build", entries=len(hashes), out=a.out)
+    return 0
+
+
 def cmd_panic(a, s: Session) -> int:
     rc = 0
     for path in a.file:
@@ -371,6 +396,16 @@ def parser() -> argparse.ArgumentParser:
     d2.add_argument("--im4p", action="store_true", help="wrap output as IM4P (needs pyimg4)")
     d2.add_argument("-o", "--out", required=True)
     sp.set_defaults(fn=cmd_dt)
+
+    sp = sub.add_parser("trustcache", help="build/inspect a static trust cache")
+    tsub = sp.add_subparsers(dest="action", required=True)
+    t1 = tsub.add_parser("build", help="build a trust cache from signed Mach-Os and/or cdhashes")
+    t1.add_argument("--macho", nargs="*", help="signed Mach-O files (cdhash computed from each)")
+    t1.add_argument("--cdhash", nargs="*", help="raw cdhashes in hex")
+    t1.add_argument("-o", "--out", required=True)
+    t2 = tsub.add_parser("show", help="print a trust cache's entries")
+    t2.add_argument("file")
+    sp.set_defaults(fn=cmd_trustcache)
 
     sp = sub.add_parser("panic", help="parse & classify an on-disk kernel panic (.ips or text)")
     sp.add_argument("file", nargs="+")

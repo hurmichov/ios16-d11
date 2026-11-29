@@ -64,6 +64,7 @@ halcyon restore iPhone_5.5_P3_15.8.x_Restore.ipsw                # штатны�
 - [ROADMAP](docs/ROADMAP.md): этапы EVT0 → Release и критерии выхода из каждого
 - [EVT2_PLAN](docs/EVT2_PLAN.md): пошаговая сборка образа на macOS (kernel-patch … bootchain)
 - [EVT1_FINDINGS](docs/EVT1_FINDINGS.md): результаты сравнения 15.8.8 ↔ iPad7 16.6.1 (DeviceTree, Cryptex1, SEP)
+- [EVT3_BRINGUP](docs/EVT3_BRINGUP.md): runbook первой загрузки (checkm8/pongoOS, RAM-boot, boot-monitor)
 - [HARDWARE](docs/HARDWARE.md): матрица оборудования и реалистичные ожидания
 - [FIRMWARE_RESEARCH](docs/FIRMWARE_RESEARCH.md): план сравнения iOS 15 и 16, выбор доноров
 - [SEP](docs/SEP.md): Secure Enclave, Touch ID, защита данных

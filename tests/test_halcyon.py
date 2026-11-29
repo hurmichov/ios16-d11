@@ -325,6 +325,37 @@ def test_kernelcache_via_im4p_and_diff():
     assert "AppleCS42L71Audio" in d.to_markdown()
 
 
+def test_trustcache_build_parse():
+    from halcyon.modules import trustcache
+    h1 = bytes(range(20))
+    h2 = bytes(range(20, 40))
+    blob = trustcache.build([h2, h1, h2], uuid=b"\x00" * 16)  # dupes + unsorted
+    info = trustcache.parse(blob)
+    assert info["version"] == 1 and len(info["entries"]) == 2
+    assert info["entries"] == [h1.hex(), h2.hex()]  # deduped + sorted
+
+
+def test_trustcache_cdhash_from_signature():
+    import hashlib
+    from halcyon.modules import trustcache
+    # build a CodeDirectory blob (SHA-256 at offset 37), wrap in an embedded signature
+    cd = bytearray(struct.pack(">II", trustcache.CSMAGIC_CODEDIRECTORY, 0))
+    cd += b"\x00" * 60
+    cd[37] = trustcache.CS_HASHTYPE_SHA256
+    struct.pack_into(">I", cd, 4, len(cd))
+    cd = bytes(cd)
+    sb = struct.pack(">III", trustcache.CSMAGIC_EMBEDDED_SIGNATURE, 0, 1)
+    sb += struct.pack(">II", 0, len(sb) + 8)  # one blob: (type, offset)
+    sb += cd
+    sb = struct.pack(">I", trustcache.CSMAGIC_EMBEDDED_SIGNATURE) + sb[4:]
+    # minimal Mach-O with LC_CODE_SIGNATURE pointing at sb
+    sig_off = 32 + 16
+    lc = struct.pack("<IIII", trustcache.LC_CODE_SIGNATURE, 16, sig_off, len(sb))
+    hdr = struct.pack("<IIIIIIII", trustcache.MH_MAGIC_64, 0x0100000C, 0, 0x2, 1, len(lc), 0, 0)
+    macho = hdr + lc + sb
+    assert trustcache.cdhash(macho) == hashlib.sha256(cd).digest()[:20]
+
+
 def test_dtmerge():
     from halcyon.modules import dtmerge
 
