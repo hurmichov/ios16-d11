@@ -167,8 +167,13 @@ def cmd_kernel(a, s: Session) -> int:
                 s.event("kernel.resolve", bundle=r.bundle_id, imports=r.imports,
                         missing=r.missing[:40])
         worst = [r for r in results if r.category == "C"]
+        nq = sum(r.category == "?" for r in results)
         print(f"\nB (relinkable): {sum(r.category=='B' for r in results)}   "
-              f"C (KPI gap): {len(worst)}   ?: {sum(r.category=='?' for r in results)}")
+              f"C (KPI gap): {len(worst)}   ?: {nq}")
+        if results and nq == len(results):
+            print("\nNote: every kext is '?' (no import symtab). This is a prelinked RELEASE\n"
+                  "kernelcache — kext->kernel references are pre-bound, so per-symbol B/C\n"
+                  "cannot be read from these files. Determine relinkability empirically at EVT3.")
         if a.verbose:
             for r in worst:
                 print(f"\n{r.bundle_id} missing {len(r.missing)}:")
