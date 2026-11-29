@@ -87,6 +87,22 @@ GASTER=/path/to/gaster PONGO_LOADER='loader --kc {kc} --dt {dt} --rd {rd}' scrip
 - `codesign`/AMFI kill → нужны AMFI-послабления (обычно модуль pongoOS) и trustcache.
 - `boot-monitor` сам разложит сбой по этапам (iboot→kernel→bsd→launchd→ui) и назовёт стенку.
 
+## Результат первого прогона (на реальном D111)
+
+Веха A пройдена: `Achilles -p` → `Device is now in PongoOS` на `iPhone9,4 / d111ap`,
+pongoOS 2.6.2, `Apple A10 (T8010)`. Подтверждено на железе:
+- **`/send FILE`** работает (загрузка по USB есть);
+- **`lsdev` совпал с картой EVT1**: `multi-touch`@spi2, `mesa`@spi3, `wlan`@uart4,
+  `bluetooth`@uart1, `stockholm`@uart3, `gps`@uart2, `mipi-dsim→lcd`, `homer`@uart7,
+  аудио `maggie-arc`/`audio-codec`@spi1 — наш анализ DeviceTree верен.
+
+Стена Вехи B (точно): в стоковом pongo-шелле **нет команды залить свой kernelcache** —
+`bootx` грузит ядро, которое iBoot загрузил из установленной 15.x. Команды загрузки
+(`bootx`, `ramdisk`, `modload`, `bootr`) есть, но замена ядра на наше 16 требует либо
+**пого-модуля turdus_m3rula** (modload → подмена kernelcache / boot кастомного образа),
+либо **персистентной установки** 16 (RootFS+bootchain записать через turdus, iBoot грузит 16).
+Стоковым pongo за один раз 16 не загрузить — это архитектура, не недоработка.
+
 ## Цикл EVT3
 
 загрузил → `boot-monitor`/`panic` классифицировал → правка (DeviceTree-рецепт, патчи ядра,
