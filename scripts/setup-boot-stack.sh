@@ -40,23 +40,20 @@ else
     warn "gaster build failed — see /tmp/gaster-build.log and gaster/README"
 fi
 
-say "2. pongoOS"
-clone https://github.com/checkra1n/pongoOS pongoOS
-if ( cd pongoOS && make >/tmp/pongo-build.log 2>&1 ) && ls "$DEST"/pongoOS/build/Pongo*.bin >/dev/null 2>&1; then
-    ok "built: $(ls "$DEST"/pongoOS/build/Pongo*.bin | head -1)"
+say "2. Achilles (all-in-one: checkm8 + boot pongoOS + pongoterm, A10 tested)"
+clone https://github.com/alfiecg24/Achilles Achilles
+if ( cd Achilles && make >/tmp/achilles-build.log 2>&1 ) && [ -x "$DEST/Achilles/build/Achilles" ]; then
+    ok "built: $DEST/Achilles/build/Achilles"
+    RESULT+="ACHILLES=$DEST/Achilles/build/Achilles "
 else
-    warn "pongoOS build failed — see /tmp/pongo-build.log and pongoOS/README.md"
-    warn "(needs Xcode CLT clang; some versions need 'make -C pongoOS' from a clean env)"
+    warn "Achilles build failed — see /tmp/achilles-build.log and Achilles/README.md"
+    warn "needs: brew install libimobiledevice libusb openssl  (crypto/usb/imobiledevice)"
 fi
 
-say "3. Achilles (easiest checkm8 + Boot PongoOS on A10)"
-clone https://github.com/alfiecg24/Achilles Achilles
-if ( cd Achilles && make >/tmp/achilles-build.log 2>&1 ) && [ -x "$DEST/Achilles/Achilles" ]; then
-    ok "built: $DEST/Achilles/Achilles"
-else
-    warn "Achilles didn't build via make — it may be an Xcode project."
-    warn "Open $DEST/Achilles in Xcode and Build, or see its README. (/tmp/achilles-build.log)"
-fi
+say "3. pongoOS (OPTIONAL — Achilles already bundles pongoOS + pongoterm)"
+info "Skipping a standalone pongoOS build: Achilles supersedes it, and pongoOS 2.5.x"
+info "does not build on the newest macOS clang (strict -Werror) without full Xcode + iOS SDK."
+info "Build it only if you specifically need a standalone Pongo.bin (then: full Xcode + relax -Werror)."
 
 say "Summary"
 printf '   Built binaries are under: %s\n' "$DEST"
