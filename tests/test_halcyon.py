@@ -325,6 +325,34 @@ def test_kernelcache_via_im4p_and_diff():
     assert "AppleCS42L71Audio" in d.to_markdown()
 
 
+def make_macho_seg(segname, payload, vmaddr=0xfffffff007000000):
+    seg = struct.pack("<II16sQQQQiiII", kernelcache.LC_SEGMENT_64, 72, segname.encode(),
+                      vmaddr, len(payload), 32 + 72, len(payload), 5, 5, 0, 0)
+    hdr = struct.pack("<IIIIIIII", kernelcache.MH_MAGIC_64, 0x0100000C, 0, 0x2, 1, len(seg), 0, 0)
+    return hdr + seg + payload
+
+
+def test_patchfinder_find_and_patch():
+    from halcyon.modules import patchfinder
+    body = b"\x00\x11\xaa\xbb\x5f\xccHERE\x22\x33"
+    macho = make_macho_seg("__TEXT_EXEC", body)
+    hits = patchfinder.find(macho, "aa bb ?? cc", "__TEXT_EXEC")
+    assert len(hits) == 1 and hits[0]["vmaddr"] == 0xfffffff007000000 + 2
+    out, log = patchfinder.apply(macho, [
+        {"name": "demo", "find": "aa bb ?? cc", "replace": "01 02 ?? 04", "segment": "__TEXT_EXEC"}])
+    i = out.index(b"\x01\x02")
+    assert out[i:i + 4] == b"\x01\x02\x5f\x04"  # wildcard byte 0x5f preserved
+    assert len(log) == 1
+
+
+def test_patchfinder_refuses_ambiguous():
+    from halcyon.modules import patchfinder
+    macho = make_macho_seg("__TEXT_EXEC", b"\xaa\xbb\xaa\xbb")
+    import pytest as _pt
+    with _pt.raises(patchfinder.PatchError):
+        patchfinder.apply(macho, [{"find": "aa bb", "replace": "00 00"}])
+
+
 def test_trustcache_build_parse():
     from halcyon.modules import trustcache
     h1 = bytes(range(20))

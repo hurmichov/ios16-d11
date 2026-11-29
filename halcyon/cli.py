@@ -9,7 +9,7 @@ from pathlib import Path
 
 from halcyon import __version__, devices
 from halcyon.modules import (bootmon, build, compat, deps, devicetree, dtmerge, hwdiag,
-                             img4, kernelcache, panic, recovery, relink, sep, trustcache)
+                             img4, kernelcache, panic, patchfinder, recovery, relink, sep, trustcache)
 from halcyon.modules import device as devmod
 from halcyon.modules.firmware import IPSW
 from halcyon.modules.logs import Session
@@ -130,6 +130,23 @@ def cmd_boot_monitor(a, s: Session) -> int:
 
 
 def cmd_kernel(a, s: Session) -> int:
+    if a.action == "find":
+        macho = kernelcache.to_macho(Path(a.kc[0]).read_bytes())
+        hits = patchfinder.find(macho, a.pattern, a.segment)
+        for h in hits:
+            vm = hex(h["vmaddr"]) if h["vmaddr"] is not None else "-"
+            print(f"  fileoff={hex(h['fileoff'])} vmaddr={vm}")
+        print(f"{len(hits)} match(es)")
+        return 0 if hits else 1
+    if a.action == "patch":
+        macho = kernelcache.to_macho(Path(a.kc[0]).read_bytes())
+        out, log = patchfinder.apply(macho, patchfinder.load_recipe(a.recipe))
+        for line in log:
+            print(f"  patched: {line}")
+        Path(a.out).write_bytes(out)
+        print(f"written: {a.out} ({len(log)} patches, {len(out)} bytes)")
+        s.event("kernel.patch", patches=len(log), out=a.out)
+        return 0
     if a.action == "symbols":
         for path in a.kc:
             rep = relink.symbol_report(Path(path).read_bytes())
@@ -377,10 +394,13 @@ def parser() -> argparse.ArgumentParser:
     sp.set_defaults(fn=cmd_boot_monitor)
 
     sp = sub.add_parser("kernel", help="kernelcache inventory / kext extraction")
-    sp.add_argument("action", choices=["kexts", "diff", "symbols", "extract", "resolve"])
+    sp.add_argument("action", choices=["kexts", "diff", "symbols", "extract", "resolve", "find", "patch"])
     sp.add_argument("kc", nargs="+",
-                    help="kexts/symbols/extract: kernelcache(s); diff/resolve: A (iOS15/D11) then B (iOS16 donor)")
+                    help="one kernelcache; diff/resolve: A (iOS15/D11) then B (iOS16 donor)")
     sp.add_argument("--id", help="extract/resolve: kext bundle id (resolve: omit to scan all relink candidates)")
+    sp.add_argument("--pattern", help="find: hex pattern with ?? wildcards, e.g. 'aa bb ?? cc'")
+    sp.add_argument("--segment", help="find: confine to a segment, e.g. __TEXT_EXEC")
+    sp.add_argument("--recipe", help="patch: patch recipe .json/.toml")
     sp.add_argument("-v", "--verbose", action="store_true", help="resolve: list missing symbols for category C")
     sp.add_argument("-o", "--out")
     sp.set_defaults(fn=cmd_kernel)

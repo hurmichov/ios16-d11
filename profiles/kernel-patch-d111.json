@@ -1,0 +1,3 @@
+[
+  {"_comment": "Kernel patch recipe for the iOS 16 donor kernelcache. The engine (halcyon kernel patch) is ready; the PATTERNS below are build-specific and must be found and verified against the real xnu-8796 (iOS 16.6.1) kernel at EVT3 — do NOT ship guessed bytes. Each patch: {name, find: 'aa bb ?? cc', replace: '...', segment: '__TEXT_EXEC', nth?}. Many AMFI/code-signing relaxations are better done as a pongoOS boot module than as static kernel patches; use this for the ones that must be static. Start empty."}
+]
