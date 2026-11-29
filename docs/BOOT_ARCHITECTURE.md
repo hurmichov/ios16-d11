@@ -1,0 +1,64 @@
+# Архитектура загрузки (как yigitzra1n грузит кастомный iOS 16)
+
+Разобрано по скриптам yigitzra1n (A9 / n71, MIT). Это карта того, что нам нужно повторить для
+D111 / A10. Загрузочный движок — **turdus merula**, встроенный как `build/engine/bin/engine_*`
+(yigitzra1n переименовывает `turdus*` → `yigitzra1n` в выводе). turdus поддерживает A9 и A10.
+
+## Механизм загрузки (ключевое)
+
+Кастомные ядро/DeviceTree/RootFS **не шлются в pongo по `/send`** — они лежат в каталоге
+`hybrid_ipsw`, который `engine_boot` грузит tethered по захваченному SHC-блоку. Пого-модули потом
+патчат и бутят.
+
+1. **Захват SHC-блока** (один раз, из DFU, по стоковой 15.8.8):
+   `engine_restore -y --get-shcblock <15.8.8.ipsw>` → блок в `build/engine/block/`
+2. **Tethered-boot:**
+   `engine_boot -y -z -o --allow-unsupport --load-shcblock <block> <hybrid_ipsw_dir>`
+   поднимает turdus-pongoOS, ждёт «Found PongoOS device», глушит движок (pongoOS остаётся).
+3. **По USB (libusb: control 0x21,1 размер + bulk OUT 0x02; команды control 0x21,3; чтение 0xA1,1):**
+   ```
+   modload hw_init_probe.bin
+   bootlogo
+   hwinit enable
+   modload mod_9.bin        ; sep xargsadd <boot-args>      # SEP / boot-args
+   modload mod_5.bin        ; tethered_flags 1 ; kpf-tethered ; xfb   # KPF
+   bootux
+   ```
+4. **boot-args (verbose):** `rd=disk0s1s1 -v wlan.dk=0 v3.internal=1 wlan.factory=1 skipFWValidation=1`
+   (SSH-ramdisk вариант: `rd=md0 -v wdt=-1`).
+
+USB устройства turdus-pongoOS: `0x05AC:0x4141`.
+
+## Поток prepare / install (A9, для ориентира)
+
+- `prepare`: fetch 3 IPSW → `build_all.sh` → `02_patch_engine.py` (патчит turdus в `build/engine`)
+  → `03_build_kernel_v6.py` (kernelcache) → `04_build_dtree_v5.py` (DeviceTree) →
+  `05_build_ramdisk.py` (ramdisk + trustcache) → `06_build_rootfs.sh` (гибридный RootFS, sudo/APFS).
+- `install`: STEP1 `--get-shcblock` (15.8.8); STEP2 `engine_restore -y -o --allow-unsupp --load-shcblock <block> hybrid_ipsw` (запись в NAND); STEP3 `boot`.
+- `boot`: требует `hybrid_ipsw/098-...dmg` и `hw_init_probe.bin`, затем `pongo_wifi_boot.py` (шаг 3 выше).
+
+## Карта портирования A9 (n71) → A10 (d111)
+
+| Скрипт yigitzra1n (A9) | Что делает | Наш эквивалент для D111/A10 |
+|---|---|---|
+| движок `engine_*` (turdus) | checkm8, SHC, tethered boot | **turdus поддерживает A10** — берём как есть |
+| `mod_5.bin` / `mod_9.bin` / `hw_init_probe.bin` | KPF / SEP+args / hw init | пого-модули turdus; hw_init под D111 (см. ниже) |
+| `03_build_kernel_v6.py` | патч+релинк ядра n71 | Halcyon `kernel patch` (patchfinder) + `relink` под d111, ядро xnu-8796 из iPad7 16.6.1 |
+| `04_build_dtree_v5.py` | DeviceTree n71ap | **Halcyon `dt merge`** — база d111ap + рецепт ✓ движок готов |
+| `relink_cs42l71.py` / `relink_cs35l19.py` | релинк аудио-кодеков | релинк `AppleCS42L71Audio` / `AppleCS35L26Amp` (наш `kernel extract`) |
+| `05_build_ramdisk.py` | ramdisk + trustcache | ramdisk-сборщик (macOS, TODO) + Halcyon `trustcache` ✓ |
+| `06_build_rootfs.sh` | гибридный RootFS (APFS, sudo) | `rootfs-assemble` (macOS, TODO — самый большой кусок, Cryptex/SSV) |
+| `patch_securityd/locationd/mobileactivationd.py` | userspace под SEP-less | аналогичные патчи для d111 |
+| `hw_init_probe` (PongoOS) | инициализация железа + bootlogo | собрать под t8010/d111 |
+
+## Что это значит
+
+yigitzra1n — это **готовый рабочий порт для A9**. Для A10 нужно повторить его ~6 build-скриптов
+под d111 + iPad7-16.6.1-донор; загрузочный уровень (turdus + пого-модули) A10 уже поддерживает.
+Halcyon-инструменты — это и есть строительные блоки этих скриптов (compat, kernel diff/extract/
+patch, dt merge, trustcache, panic/boot-monitor). Самые тяжёлые остатки: hw_init под D111,
+релинк аудио, и rootfs-assemble (APFS/Cryptex на macOS).
+
+Самый короткий первый шаг к живому 16 на D111: **tethered-boot движком turdus** (engine_boot +
+SHC + пого-модули) с минимальным hybrid_ipsw, добиваясь, чтобы ядро 16 стартовало и печатало в
+serial — дальше по логам (boot-monitor) чиним DeviceTree/патчи/релинк.
