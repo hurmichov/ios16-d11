@@ -12,10 +12,18 @@ Halcyon не содержит эксплойта и загрузчика. checkm
 
 ## Стенд (внешнее, поставить на Mac)
 
-- **checkm8** — например `gaster` (или `ipwndfu`): вводит A10 в pwned-DFU. A10 уязвим.
-- **pongoOS** — среда после checkm8; даёт USB-консоль и команды загрузки.
-- **загрузчик образа** — то, что шлёт в pongoOS kernelcache + DeviceTree + ramdisk (стиль
-  turdus_m3rula / Kenneth-loader). Он же выставляет boot-args.
+- **checkm8** — `gaster` (github.com/0x7ff/gaster) или `ipwndfu`: вводит A10 в pwned-DFU.
+- **pongoOS** — среда после checkm8. Канон: **github.com/checkra1n/pongoOS** (собрать `Pongo.bin`).
+  Проще всего на A10 — **Achilles** (github.com/alfiecg24/Achilles): checkm8 + «Boot PongoOS»,
+  iPhone 7 (A10) протестирован. Либо сам `checkra1n -k Pongo.bin`.
+- **pongoterm** — общение с Pongo-шеллом по USB (загрузка модулей/образов).
+- **загрузчик кастомного образа** — шлёт kernelcache + DeviceTree + ramdisk и грузится. Это
+  отдельная и более сложная часть; референс — экосистема **turdus_m3rula** (tethered restore/boot
+  на checkm8-устройствах, её кредитует yigitzra1n). Для чистого RAM-boot ядра — команды Pongo-шелла.
+
+Оговорки: модуль pongoOS `kextload` (вставка kext на загрузке) работает только с kernelcache
+НОВОГО формата и только 1 kext — наши A10-ядра старого prelink (MH_EXECUTE), так что он,
+вероятно, не подойдёт. Инструкции в интернете старые (~3 года) — сверяй upstream README.
 
 > Собирается это нативно на твоём Хакинтоше (Intel + macOS). USB-маппинг к DFU должен быть
 > стабилен — см. предупреждение в `MACOS_SETUP`/заметке про Хакинтош.
