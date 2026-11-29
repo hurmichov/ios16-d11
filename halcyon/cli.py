@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from halcyon import __version__, devices
-from halcyon.modules import bootmon, build, compat, deps, hwdiag, kernelcache, panic, recovery, sep
+from halcyon.modules import bootmon, build, compat, deps, hwdiag, kernelcache, panic, recovery, relink, sep
 from halcyon.modules import device as devmod
 from halcyon.modules.firmware import IPSW
 from halcyon.modules.logs import Session
@@ -129,6 +129,27 @@ def cmd_boot_monitor(a, s: Session) -> int:
 
 
 def cmd_kernel(a, s: Session) -> int:
+    if a.action == "symbols":
+        for path in a.kc:
+            rep = relink.symbol_report(Path(path).read_bytes())
+            print(f"{Path(path).name}: nsyms={rep['nsyms']} defined={rep['defined']} "
+                  f"undefined={rep['undefined']}")
+            s.event("kernel.symbols", source=Path(path).name, **rep)
+        return 0
+    if a.action == "extract":
+        if not a.id:
+            print("halcyon: extract requires --id <bundle-id>", file=sys.stderr)
+            return 2
+        img = relink.extract_kext(Path(a.kc[0]).read_bytes(), a.id)
+        if img is None:
+            print(f"kext not found: {a.id}", file=sys.stderr)
+            return 3
+        print(f"{a.id}: load_addr={hex(img.load_addr)} size={img.size} macho={img.is_macho}")
+        out = a.out or f"{a.id.split('.')[-1]}.bin"
+        Path(out).write_bytes(img.data)
+        print(f"written: {out} ({len(img.data)} bytes)")
+        s.event("kernel.extract", bundle=a.id, size=img.size, macho=img.is_macho)
+        return 0 if img.is_macho else 1
     if a.action == "kexts":
         kc = kernelcache.parse_file(a.kc[0])
         print(f"{kc.source}: filetype={'MH_FILESET' if kc.is_fileset else hex(kc.filetype)} "
@@ -264,9 +285,11 @@ def parser() -> argparse.ArgumentParser:
     sp.add_argument("--raw", action="store_true", help="echo unclassified lines")
     sp.set_defaults(fn=cmd_boot_monitor)
 
-    sp = sub.add_parser("kernel", help="kernelcache inventory (list kexts / diff two kernelcaches)")
-    sp.add_argument("action", choices=["kexts", "diff"])
-    sp.add_argument("kc", nargs="+", help="kexts: one kernelcache; diff: A (iOS15/D11) then B (iOS16 donor)")
+    sp = sub.add_parser("kernel", help="kernelcache inventory / kext extraction")
+    sp.add_argument("action", choices=["kexts", "diff", "symbols", "extract"])
+    sp.add_argument("kc", nargs="+",
+                    help="kexts/symbols/extract: kernelcache(s); diff: A (iOS15/D11) then B (iOS16 donor)")
+    sp.add_argument("--id", help="extract: kext bundle id, e.g. com.apple.driver.ApplePinotLCD")
     sp.add_argument("-o", "--out")
     sp.set_defaults(fn=cmd_kernel)
 

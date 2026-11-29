@@ -191,6 +191,61 @@ def test_kernelcache_bare_dict_prelink():
     assert ids["com.apple.driver.AppleMultitouchSPI"].matches == ["AppleMultitouchSPIController"]
 
 
+def make_prelink_kc(bundle_id, kext_bytes, load_addr=0xfffffff008800000):
+    import plistlib
+    pd = {"_PrelinkInfoDictionary": [{
+        "CFBundleIdentifier": bundle_id,
+        "_PrelinkExecutableLoadAddr": load_addr,
+        "_PrelinkExecutableSize": len(kext_bytes)}]}
+    plist = plistlib.dumps(pd)
+    hdr_lcs = 32 + 72 + 152
+    plist_off = hdr_lcs
+    kext_off = hdr_lcs + len(plist)
+    seg_pt = struct.pack("<II16sQQQQiiII", kernelcache.LC_SEGMENT_64, 72, b"__PRELINK_TEXT",
+                         load_addr, len(kext_bytes), kext_off, len(kext_bytes), 5, 5, 0, 0)
+    sect = struct.pack("<16s16sQQIIIIIIII", b"__info", b"__PRELINK_INFO",
+                       0, len(plist), plist_off, 0, 0, 0, 0, 0, 0, 0)
+    seg_pi = struct.pack("<II16sQQQQiiII", kernelcache.LC_SEGMENT_64, 152, b"__PRELINK_INFO",
+                         0, 0, 0, 0, 3, 3, 1, 0) + sect
+    hdr = struct.pack("<IIIIIIII", kernelcache.MH_MAGIC_64, 0x0100000C, 0, 0x2, 2,
+                      len(seg_pt) + len(seg_pi), 0, 0)
+    return hdr + seg_pt + seg_pi + plist + kext_bytes
+
+
+def make_macho_with_symtab(syms):
+    """syms: list[(name, n_type)]. Builds MH_EXECUTE with one LC_SYMTAB."""
+    strtab = b"\0"
+    offs = []
+    for name, _t in syms:
+        offs.append(len(strtab))
+        strtab += name.encode() + b"\0"
+    hdr_lcs = 32 + 24
+    stroff = hdr_lcs
+    symoff = stroff + len(strtab)
+    nl = b"".join(struct.pack("<IBBHQ", offs[i], syms[i][1], 1, 0, 0x1000 + i)
+                  for i in range(len(syms)))
+    symtab = struct.pack("<IIIIII", kernelcache.LC_SYMTAB, 24, symoff, len(syms), stroff, len(strtab))
+    hdr = struct.pack("<IIIIIIII", kernelcache.MH_MAGIC_64, 0x0100000C, 0, 0x2, 1, len(symtab), 0, 0)
+    return hdr + symtab + strtab + nl
+
+
+def test_kext_extract():
+    from halcyon.modules import relink
+    kext = b"\xcf\xfa\xed\xfe" + b"\x07\x00\x00\x01" + b"PINOT" + b"\x00" * 100
+    kc_bytes = make_prelink_kc("com.apple.driver.ApplePinotLCD", kext)
+    img = relink.extract_kext(kc_bytes, "com.apple.driver.ApplePinotLCD")
+    assert img is not None and img.is_macho
+    assert img.data[:4] == b"\xcf\xfa\xed\xfe" and b"PINOT" in img.data
+    assert relink.extract_kext(kc_bytes, "com.apple.driver.Nope") is None
+
+
+def test_symtab_counts():
+    N_SECT, N_UNDF = 0x0e | 0x01, 0x00  # defined+ext, undefined
+    m = make_macho_with_symtab([("_IOLog", N_SECT), ("_kmod_info", N_SECT), ("_undef_sym", N_UNDF)])
+    c = kernelcache.symtab_counts(m)
+    assert c["nsyms"] == 3 and c["defined"] == 2 and c["undefined"] == 1
+
+
 def test_kernelcache_idref_dedup():
     # Apple dedups repeated keys/values with ID/IDREF; plistlib can't, we must.
     xml = (b'<dict><key>_PrelinkInfoDictionary</key><array>'

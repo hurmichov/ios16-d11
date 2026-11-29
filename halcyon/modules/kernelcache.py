@@ -282,6 +282,63 @@ def _parse_fileset_entries(macho: bytes) -> list[tuple[str, int]]:
     return out
 
 
+LC_SYMTAB = 0x02
+
+
+def iter_load_commands(macho: bytes):
+    ncmds = struct.unpack_from("<I", macho, 16)[0]
+    off = 32
+    for _ in range(ncmds):
+        cmd, cmdsize = struct.unpack_from("<II", macho, off)
+        if cmdsize < 8:
+            break
+        yield cmd, off, cmdsize
+        off += cmdsize
+
+
+def segments(macho: bytes) -> list[dict]:
+    out = []
+    for cmd, off, _sz in iter_load_commands(macho):
+        if cmd == LC_SEGMENT_64:
+            name = _cstr(macho[off + 8:off + 24])
+            vmaddr, vmsize, fileoff, filesize = struct.unpack_from("<QQQQ", macho, off + 24)
+            out.append({"name": name, "vmaddr": vmaddr, "vmsize": vmsize,
+                        "fileoff": fileoff, "filesize": filesize})
+    return out
+
+
+def vm_to_file(segs: list[dict], vmaddr: int) -> int | None:
+    for s in segs:
+        if s["filesize"] and s["vmaddr"] <= vmaddr < s["vmaddr"] + s["vmsize"]:
+            delta = vmaddr - s["vmaddr"]
+            if delta < s["filesize"]:
+                return s["fileoff"] + delta
+    return None
+
+
+def symtab_counts(macho: bytes) -> dict:
+    """Parse LC_SYMTAB of this Mach-O: total, defined (N_SECT), undefined (N_UNDF)."""
+    for cmd, off, _sz in iter_load_commands(macho):
+        if cmd == LC_SYMTAB:
+            symoff, nsyms, stroff, strsize = struct.unpack_from("<IIII", macho, off + 8)
+            defined = undef = 0
+            for i in range(nsyms):
+                base = symoff + i * 16
+                if base + 16 > len(macho):
+                    break
+                n_type = macho[base + 4]
+                if n_type & 0xe0:  # N_STAB debug symbol
+                    continue
+                t = n_type & 0x0e
+                if t == 0x0:
+                    undef += 1
+                elif t == 0xe:
+                    defined += 1
+            return {"nsyms": nsyms, "defined": defined, "undefined": undef,
+                    "stroff": stroff, "strsize": strsize}
+    return {"nsyms": 0, "defined": 0, "undefined": 0}
+
+
 def parse(data: bytes, source: str = "kernelcache") -> Kernelcache:
     macho = to_macho(data)
     if macho[:4] != struct.pack("<I", MH_MAGIC_64):
