@@ -47,6 +47,48 @@ USB устройства turdus-pongoOS: `0x05AC:0x4141`.
 (A9) оборачивает своим `engine_boot`. Каталог `image4/` в архиве turdus может содержать образцы —
 проверить `ls image4 block`, `cat hash.txt`.
 
+## Полный рецепт A10 (D111) — подтверждено на устройстве
+
+checkm8 через turdus **работает на D111** (проверено: `turdusra1n -D` → pwned DFU). `image4/` и
+`block/` в архиве пустые — iBoot.img4/sep подаём мы.
+
+**Установка (запись в NAND, tethered, неподдерживаемая версия):**
+```
+turdus_merula -o --allow-unsupport [--override-kpf <kpf>] [--override-pongo <pongo>] <hybrid_ipsw_dir>
+```
+- `-o/--tethered` — без своего SHSH (последний подписанный + checkm8 на каждом бусте);
+- `--allow-unsupport` — разрешить неподдерживаемую версию (16 на iPhone 7 Plus);
+- `PATH` = **каталог с распакованным (нашим гибридным) IPSW** — не обязательно .ipsw;
+- переопределения: `--override-kpf/--override-cpf/--override-pongo/--rsep/--sefw/--bbfw`.
+Это ровно то, что у yigitzra1n делает `engine_restore -o --allow-unsupp hybrid_ipsw`.
+
+**Загрузка (каждый раз, tethered):**
+```
+turdusra1n -t <iBoot.img4> -i <sep.img4> -p <sep.im4p> [-K <kpf>] [-e <bootargs>] [-V]
+```
+iBoot.img4/sep берутся из записанной прошивки. `-K` — наш KPF; `-e` — boot-args; `-V` verbose.
+
+**Единственное, чего не хватает для попытки бута — гибридный каталог 16 для D111.** Всё
+остальное (эксплойт, restore-движок, tethered-boot) готово и проверено.
+
+### План сборки hybrid_ipsw (D111, из iPad7 16.6.1 + база 15.8.8)
+
+1. Распаковать iPad7 16.6.1 IPSW в каталог (основа userspace/RootFS 16).
+2. Заменить/добавить компоненты под D111:
+   - **DeviceTree** → `halcyon dt merge` (d111ap база + рецепт) ✓;
+   - **KernelCache** → ядро 16 (iPad7) + патчи (`halcyon kernel patch`) + релинк kext D111
+     (`halcyon kernel extract` → релинкер): дисплей `ApplePinotLCD`, аудио `AppleCS42L71Audio`/
+     `AppleCS35L26Amp`, питание/зарядка, Home — по карте EVT1;
+   - **bootchain** (iBoot/iBSS/iBEC/LLB) под D111 — из 15.8.8 или 16, персонализация turdus сам;
+   - **SEP/RestoreSEP** — d111 (SEP-less флаги на старте);
+   - **ramdisk** + **trustcache** (`halcyon trustcache`) ✓;
+   - **RootFS** — гибрид (userspace 16 + прошивки D111), APFS/Cryptex — `rootfs-assemble` (macOS, TODO).
+3. `turdus_merula -o --allow-unsupport <каталог>` → запись.
+4. `turdusra1n -t ...` → tethered-boot, лог в `halcyon boot-monitor`.
+
+ВНИМАНИЕ: шаг 3 **пишет в NAND** (стирает устройство) — это реальный install, риск кирпича
+(восстанавливается рестором 15.8.8). Делать только с собранным образом и свежим бэкапом.
+
 ## Поток prepare / install (A9, для ориентира)
 
 - `prepare`: fetch 3 IPSW → `build_all.sh` → `02_patch_engine.py` (патчит turdus в `build/engine`)
