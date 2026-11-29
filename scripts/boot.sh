@@ -29,8 +29,9 @@ BASE_IPSW="${BASE_IPSW:-$(ls "$IPSW_DIR"/*15.8*.ipsw 2>/dev/null | head -1)}"
 DONOR_IPSW="${DONOR_IPSW:-$(ls "$IPSW_DIR"/iPad*16*.ipsw 2>/dev/null | head -1)}"
 DT_RECIPE="${DT_RECIPE:-profiles/dt-d111-ios16.json}"
 # External stack (you set these once you have them):
-GASTER="${GASTER:-}"             # checkm8 tool, e.g. /usr/local/bin/gaster
-PONGO_LOADER="${PONGO_LOADER:-}" # command template with {kc} {dt} {rd} placeholders
+ACHILLES="${ACHILLES:-}"         # all-in-one checkm8 + pongoOS, e.g. ~/halcyon/stack/Achilles/build/Achilles
+GASTER="${GASTER:-}"             # checkm8 tool, if not using Achilles
+PONGO_LOADER="${PONGO_LOADER:-}" # Milestone B: command template with {kc} {dt} {rd} to boot a custom image
 BOOTARGS="${BOOTARGS:--v debug=0x8 serial=3 sepfw-load-at-boot=0 rd=md0}"
 RAMDISK="${RAMDISK:-}"           # path to a ramdisk image, if you have one
 
@@ -73,45 +74,50 @@ info "Use a USB-A -> Lightning cable; USB-C -> Lightning often fails to enter DF
 printf '   press Enter once the phone should be in DFU... '; read -r _ || true
 $HALCYON device || warn "halcyon device did not confirm DFU (on a Hackintosh this is usually USB mapping)."
 
-# ---- 3. external stack check ----------------------------------------------
+# ---- 3. choose the external boot path --------------------------------------
 say "3. checkm8 + pongoOS (external)"
-MISSING=0
-if [ -z "$GASTER" ] || ! have "$GASTER"; then
-    warn "checkm8 tool not set. Install gaster (https://github.com/0x7ff/gaster) or ipwndfu,"
-    warn "then re-run with:  GASTER=/path/to/gaster scripts/boot.sh"
-    MISSING=1
+LOG="$WORK/boot-$(date +%H%M%S).log"
+
+if [ -n "$ACHILLES" ] && have "$ACHILLES"; then
+    # Milestone A: bring up pongoOS on the device with Achilles (does checkm8 itself).
+    info "using Achilles: $ACHILLES"
+    say "4A. Milestone A — boot pongoOS on the device (RAM, nothing flashed)"
+    info "This proves checkm8 + pongoOS work on your D11. It does NOT yet boot our custom"
+    info "iOS 16 image — that is Milestone B (needs a pongo-shell loader, below)."
+    info "capturing -> $LOG"
+    "$ACHILLES" -p -S -V -b "$BOOTARGS" 2>&1 | tee "$LOG" | $HALCYON boot-monitor -v || true
+    say "Milestone A done"
+    info "raw log: $LOG   (re-run: $HALCYON boot-monitor --file $LOG -v)"
+    info "interactive pongo shell to explore commands:  $ACHILLES -T"
+    MA_OK=1
 else
-    info "checkm8 tool: $GASTER"
-fi
-if [ -z "$PONGO_LOADER" ]; then
-    warn "pongoOS loader not set. Build pongoOS (checkra1n/pongoOS) + a loader that sends"
-    warn "kernelcache+DeviceTree+ramdisk, then set a command template, e.g.:"
-    warn "  PONGO_LOADER='pongoterm --kc {kc} --dt {dt} --rd {rd}' scripts/boot.sh"
-    MISSING=1
-else
-    info "pongo loader: $PONGO_LOADER"
-fi
-if [ "$MISSING" = 1 ]; then
-    say "Stop: external boot stack not ready"
-    info "Everything Halcyon owns is prepared in $WORK. Install the two tools above and re-run;"
-    info "this script never flashes, so nothing on the phone changed."
-    exit 2
+    warn "Achilles not set. Easiest path: scripts/setup-boot-stack.sh, then"
+    warn "  ACHILLES=~/halcyon/stack/Achilles/build/Achilles scripts/boot.sh"
+    [ -n "$GASTER" ] && have "$GASTER" && info "(gaster present at $GASTER — checkm8 only; still need a pongo image/loader)"
+    MA_OK=0
 fi
 
-# ---- 4. boot + capture -----------------------------------------------------
-say "4. checkm8 -> pongoOS -> boot (RAM, nothing flashed)"
-"$GASTER" pwn || die "checkm8 (gaster pwn) failed. Re-enter DFU and retry."
-info "booting pongoOS + image; boot-args: $BOOTARGS"
+# ---- 4B. Milestone B: boot our CUSTOM iOS 16 image -------------------------
+say "4B. Milestone B — boot the custom iOS 16 image (loader required)"
+if [ -z "$PONGO_LOADER" ]; then
+    warn "No custom-image loader set (PONGO_LOADER). Achilles boots the device's own OS, not a"
+    warn "foreign iOS 16 kernelcache. To RAM-boot OUR image you need a pongo-shell loader that"
+    warn "sends kernelcache + DeviceTree + ramdisk and boots XNU (turdus_m3rula-style)."
+    warn "Inputs are ready in $WORK. Set e.g.:"
+    warn "  PONGO_LOADER='<loader> --kc {kc} --dt {dt} --rd {rd}' scripts/boot.sh"
+    [ "$MA_OK" = 1 ] && info "Milestone A already gave you a real pongoOS log above." || true
+    exit 2
+fi
+info "custom loader: $PONGO_LOADER"
 CMD="${PONGO_LOADER//\{kc\}/${KC:-MISSING_KC}}"
 CMD="${CMD//\{dt\}/${DT:-MISSING_DT}}"
 CMD="${CMD//\{rd\}/${RAMDISK:-}}"
-LOG="$WORK/boot-$(date +%H%M%S).log"
-info "capturing console -> $LOG  (classifying live)"
-# Pipe the loader/console output through boot-monitor and tee a raw log.
-eval "$CMD" 2>&1 | tee "$LOG" | $HALCYON boot-monitor -v || true
+LOGB="$WORK/boot16-$(date +%H%M%S).log"
+info "booting custom image; boot-args: $BOOTARGS ; capturing -> $LOGB"
+eval "$CMD" 2>&1 | tee "$LOGB" | $HALCYON boot-monitor -v || true
 
 say "Done"
-info "raw log : $LOG"
-info "re-classify later:   $HALCYON boot-monitor --file $LOG -v"
-info "panic on disk later: $HALCYON panic <panic-full.ips>"
-info "recovery (if ever needed): power-cycle the phone; to restore stock, see docs/SAFETY.md"
+info "raw log : $LOGB"
+info "re-classify:   $HALCYON boot-monitor --file $LOGB -v"
+info "panic on disk: $HALCYON panic <panic-full.ips>"
+info "recovery: power-cycle the phone; to restore stock, see docs/SAFETY.md"
