@@ -191,6 +191,20 @@ def test_kernelcache_bare_dict_prelink():
     assert ids["com.apple.driver.AppleMultitouchSPI"].matches == ["AppleMultitouchSPIController"]
 
 
+def test_kernelcache_idref_dedup():
+    # Apple dedups repeated keys/values with ID/IDREF; plistlib can't, we must.
+    xml = (b'<dict><key>_PrelinkInfoDictionary</key><array>'
+           b'<dict><key ID="1">CFBundleIdentifier</key><string>com.apple.a</string>'
+           b'<key ID="2">CFBundleVersion</key><string>1.0</string></dict>'
+           b'<dict><key IDREF="1"/><string>com.apple.b</string>'
+           b'<key IDREF="2"/><string>2.0</string></dict>'
+           b'</array></dict>\x00\x00')
+    info = kernelcache._load_prelink_plist(xml)
+    pid = info["_PrelinkInfoDictionary"]
+    assert [e["CFBundleIdentifier"] for e in pid] == ["com.apple.a", "com.apple.b"]
+    assert pid[1]["CFBundleVersion"] == "2.0"  # resolved via IDREF
+
+
 def test_kernelcache_via_im4p_and_diff():
     kc15 = make_kernelcache(
         [("com.apple.kernel", 1), ("com.apple.driver.AppleMultitouchSPI", 2),

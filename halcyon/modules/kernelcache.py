@@ -13,10 +13,12 @@ the `lzfse` tool on PATH; uncompressed and macho payloads need nothing.
 
 from __future__ import annotations
 
+import base64
 import plistlib
 import shutil
 import struct
 import subprocess
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -148,24 +150,71 @@ def _cstr(b: bytes) -> str:
     return b.split(b"\0", 1)[0].decode("utf-8", "replace")
 
 
-_PLIST_HEAD = (b'<?xml version="1.0" encoding="UTF-8"?>'
-               b'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-               b'"http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
-               b'<plist version="1.0">')
+def _local(tag) -> str:
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else tag
 
 
-def _normalize_plist(data: bytes) -> bytes:
-    """Apple's __PRELINK_INFO.__info is a bare <dict>...</dict> (no <?xml>/<plist>
-    prolog), which plistlib rejects. Binary plists pass through untouched."""
+def _cf_conv(el, table: dict):
+    """Convert one element of Apple's CF XML plist, resolving ID/IDREF dedup refs."""
+    ref = el.get("IDREF")
+    if ref is not None:
+        return table.get(ref)
+    tag = _local(el.tag)
+    if tag == "dict":
+        kids = list(el)
+        d = {}
+        i = 0
+        while i + 1 < len(kids):
+            k = _cf_conv(kids[i], table)
+            d[k] = _cf_conv(kids[i + 1], table)
+            i += 2
+        val = d
+    elif tag == "array":
+        val = [_cf_conv(c, table) for c in el]
+    elif tag in ("key", "string"):
+        val = el.text or ""
+    elif tag == "integer":
+        t = (el.text or "").strip()
+        val = int(t, 0) if t else 0
+    elif tag == "real":
+        val = float(el.text or 0)
+    elif tag == "true":
+        val = True
+    elif tag == "false":
+        val = False
+    elif tag == "data":
+        try:
+            val = base64.b64decode((el.text or "").strip())
+        except Exception:
+            val = b""
+    else:
+        val = el.text
+    idv = el.get("ID")
+    if idv is not None:
+        table[idv] = val
+    return val
+
+
+def _load_prelink_plist(data: bytes):
+    """Parse __PRELINK_INFO.__info: binary plist via plistlib, else Apple's bare-<dict>
+    XML (with ID/IDREF dedup) via our own converter. Returns the top dict, or None."""
     if data[:8] == b"bplist00":
-        return data
+        try:
+            return plistlib.loads(data)
+        except Exception:
+            return None
     s = data.strip()
-    if b"<plist" in s[:256]:
-        return s  # already a full plist document
-    end = s.rfind(b"</dict>")  # bare <dict>...</dict> (+ padding): trim then wrap
-    if end != -1:
-        s = s[:end + 7]
-    return _PLIST_HEAD + s + b"</plist>"
+    if b"<plist" not in s[:256]:
+        end = s.rfind(b"</dict>")
+        if end != -1:
+            s = s[:end + 7]
+        s = b'<plist version="1.0">' + s + b"</plist>"
+    try:
+        root = ET.fromstring(s)
+    except ET.ParseError:
+        return None
+    node = root[0] if _local(root.tag) == "plist" and len(root) else root
+    return _cf_conv(node, {})
 
 
 def _parse_prelink_info(macho: bytes) -> tuple[dict[str, Kext], str | None]:
@@ -195,9 +244,8 @@ def _parse_prelink_info(macho: bytes) -> tuple[dict[str, Kext], str | None]:
     out: dict[str, Kext] = {}
     if not plist_bytes:
         return out, None
-    try:
-        info = plistlib.loads(_normalize_plist(plist_bytes))
-    except Exception:
+    info = _load_prelink_plist(plist_bytes)
+    if info is None:
         return out, None
     entries = info.get("_PrelinkInfoDictionary", info) if isinstance(info, dict) else info
     if isinstance(entries, dict):
