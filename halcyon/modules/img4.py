@@ -83,6 +83,17 @@ def unwrap_payload(data: bytes) -> bytes:
     return parse_im4p(data).payload
 
 
+def wrap(payload: bytes, fourcc: str, description: str = "", compression: str | None = None) -> bytes:
+    """Wrap a payload into an IM4P using pyimg4. compression: None | 'lzfse' | 'lzss'."""
+    import pyimg4
+    im = pyimg4.IM4P(fourcc=fourcc, description=description or fourcc, payload=payload)
+    if compression == "lzfse":
+        im.payload.compress(pyimg4.Compression.LZFSE)
+    elif compression == "lzss":
+        im.payload.compress(pyimg4.Compression.LZSS)
+    return bytes(im.output())
+
+
 def parse_im4p(data: bytes) -> IM4P:
     tag, off, ln = _read_tlv(data, 0)
     if tag != 0x30:

@@ -212,8 +212,7 @@ def _unwrap_dt(raw: bytes) -> bytes:
 
 
 def _wrap_dt(payload: bytes) -> bytes:
-    import pyimg4
-    return bytes(pyimg4.IM4P(fourcc="dtre", description="DeviceTree", payload=payload).output())
+    return img4.wrap(payload, "dtre", "DeviceTree")
 
 
 def cmd_dt(a, s: Session) -> int:
@@ -260,9 +259,11 @@ def cmd_trustcache(a, s: Session) -> int:
         print("halcyon: no cdhashes (pass --macho <signed> or --cdhash <hex>)", file=sys.stderr)
         return 2
     blob = trustcache.build(hashes)
+    if a.im4p:
+        blob = img4.wrap(blob, "trst", "TrustCache")
     Path(a.out).write_bytes(blob)
-    print(f"written: {a.out} ({len(hashes)} entries, {len(blob)} bytes)")
-    s.event("trustcache.build", entries=len(hashes), out=a.out)
+    print(f"written: {a.out} ({len(hashes)} entries, {'IM4P' if a.im4p else 'raw'}, {len(blob)} bytes)")
+    s.event("trustcache.build", entries=len(hashes), out=a.out, im4p=a.im4p)
     return 0
 
 
@@ -402,6 +403,7 @@ def parser() -> argparse.ArgumentParser:
     t1 = tsub.add_parser("build", help="build a trust cache from signed Mach-Os and/or cdhashes")
     t1.add_argument("--macho", nargs="*", help="signed Mach-O files (cdhash computed from each)")
     t1.add_argument("--cdhash", nargs="*", help="raw cdhashes in hex")
+    t1.add_argument("--im4p", action="store_true", help="wrap output as an IM4P (trst, needs pyimg4)")
     t1.add_argument("-o", "--out", required=True)
     t2 = tsub.add_parser("show", help="print a trust cache's entries")
     t2.add_argument("file")

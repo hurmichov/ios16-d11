@@ -1,10 +1,9 @@
 [
-  {"_comment": "Starting template from docs/EVT1_FINDINGS.md. Base = D111 DeviceTree (iOS 15). Paths are '/'-separated child names under root; complete empirically at EVT3.",
+  {"_comment": "Base = D111 DeviceTree from iOS 15.8.8. It ALREADY has the correct iPhone 7 Plus hardware wiring (touch on spi2, Wi-Fi on uart4, mipi-dsim display, etc.), so this recipe is targeted, not a rewire. Complete the SEP-less / 16-kernel tweaks empirically at EVT3 (see docs/EVT3_BRINGUP.md). Paths are '/'-separated child names under root."},
 
-   "action": "set-compatible", "path": "", "value": ["D111AP", "iPhone9,4", "AppleARM"]},
-
-  {"action": "set-prop", "path": "charger", "name": "compatible", "value_str": "charger,n88"},
+  {"action": "set-compatible", "path": "", "value": ["D111AP", "iPhone9,4", "AppleARM"]},
 
   {"action": "delete-node", "path": "baseband", "optional": true},
-  {"action": "delete-node", "path": "filesystems/fstab/baseband-vol", "optional": true}
+  {"action": "delete-node", "path": "filesystems/fstab/baseband-vol", "optional": true},
+  {"action": "delete-node", "path": "filesystems/fstab-ephemeral-diag-data/baseband-vol", "optional": true}
 ]
