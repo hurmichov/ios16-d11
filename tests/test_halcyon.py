@@ -325,6 +325,41 @@ def test_kernelcache_via_im4p_and_diff():
     assert "AppleCS42L71Audio" in d.to_markdown()
 
 
+def test_dtmerge():
+    from halcyon.modules import dtmerge
+
+    def dtn(name, **props):
+        n = devicetree.DTNode()
+        n.props["name"] = name.encode() + b"\0"
+        n.props.update(props)
+        return n
+
+    base = dtn("device-tree", compatible=b"J171AP\0iPad7,11\0AppleARM\0")
+    armio = dtn("arm-io")
+    armio.children.append(dtn("charger", compatible=b"charger,k48\0"))
+    base.children.append(armio)
+    base.children.append(dtn("baseband"))
+
+    donor = dtn("device-tree")
+    darmio = dtn("arm-io")
+    darmio.children.append(dtn("aop-audio", compatible=b"aop,audio\0"))
+    donor.children.append(darmio)
+
+    ops = [
+        {"action": "set-compatible", "path": "", "value": ["D111AP", "iPhone9,4", "AppleARM"]},
+        {"action": "set-prop", "path": "arm-io/charger", "name": "compatible", "value_str": "charger,n88"},
+        {"action": "delete-node", "path": "baseband"},
+        {"action": "copy-node", "donor_path": "arm-io/aop-audio", "to_parent": "arm-io"},
+    ]
+    out, log = dtmerge.merge_bytes(devicetree.serialize(base), devicetree.serialize(donor), ops)
+    r = devicetree.parse(out)
+    assert r.compatible() == ["D111AP", "iPhone9,4", "AppleARM"]
+    assert devicetree.find(r, "arm-io/charger").compatible() == ["charger,n88"]
+    assert devicetree.find(r, "baseband") is None
+    assert devicetree.find(r, "arm-io/aop-audio") is not None
+    assert len(log) == 4
+
+
 def test_panic_ips(tmp_path):
     header = '{"bug_type":"210","os_version":"iPhone OS 16.7.10 (20H392)"}'
     body = ('{"build":"20H392","product":"iPhone9,2","kernel":"Darwin Kernel Version 22.6.0",'

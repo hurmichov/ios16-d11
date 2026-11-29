@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 
 from halcyon import __version__, devices
-from halcyon.modules import bootmon, build, compat, deps, hwdiag, kernelcache, panic, recovery, relink, sep
+from halcyon.modules import (bootmon, build, compat, deps, devicetree, dtmerge, hwdiag,
+                             img4, kernelcache, panic, recovery, relink, sep)
 from halcyon.modules import device as devmod
 from halcyon.modules.firmware import IPSW
 from halcyon.modules.logs import Session
@@ -206,6 +207,40 @@ def cmd_kernel(a, s: Session) -> int:
     return 0
 
 
+def _unwrap_dt(raw: bytes) -> bytes:
+    return img4.parse_im4p(raw).payload if raw[:1] == b"\x30" else raw
+
+
+def _wrap_dt(payload: bytes) -> bytes:
+    import pyimg4
+    return bytes(pyimg4.IM4P(fourcc="dtre", description="DeviceTree", payload=payload).output())
+
+
+def cmd_dt(a, s: Session) -> int:
+    if a.action == "show":
+        root = devicetree.parse(_unwrap_dt(Path(a.dt).read_bytes()))
+        start = devicetree.find(root, a.path or "")
+        if start is None:
+            print(f"path not found: {a.path}", file=sys.stderr)
+            return 3
+        for p, node in start.walk():
+            comp = node.compatible()
+            print(f"{p}{'  ' + str(comp) if comp else ''}")
+        return 0
+    # merge
+    base = _unwrap_dt(Path(a.base).read_bytes())
+    donor = _unwrap_dt(Path(a.donor).read_bytes()) if a.donor else None
+    ops = dtmerge.load_recipe(a.recipe)
+    out, log = dtmerge.merge_bytes(base, donor, ops)
+    for line in log:
+        print(f"  applied: {line}")
+    dest = Path(a.out)
+    dest.write_bytes(_wrap_dt(out) if a.im4p else out)
+    print(f"written: {dest} ({'IM4P' if a.im4p else 'raw DeviceTree'}, {dest.stat().st_size} bytes)")
+    s.event("dt.merge", ops=len(ops), out=str(dest))
+    return 0
+
+
 def cmd_panic(a, s: Session) -> int:
     rc = 0
     for path in a.file:
@@ -323,6 +358,19 @@ def parser() -> argparse.ArgumentParser:
     sp.add_argument("-v", "--verbose", action="store_true", help="resolve: list missing symbols for category C")
     sp.add_argument("-o", "--out")
     sp.set_defaults(fn=cmd_kernel)
+
+    sp = sub.add_parser("dt", help="DeviceTree: show a tree or merge via a recipe (dt-merge)")
+    dsub = sp.add_subparsers(dest="action", required=True)
+    d1 = dsub.add_parser("show", help="print node paths + compatible strings")
+    d1.add_argument("dt", help="DeviceTree .im4p or raw")
+    d1.add_argument("--path", help="subtree to print (e.g. arm-io/charger)")
+    d2 = dsub.add_parser("merge", help="apply a recipe to a base DeviceTree")
+    d2.add_argument("--base", required=True, help="base DeviceTree (D111 from iOS 15)")
+    d2.add_argument("--donor", help="donor DeviceTree (for copy-node ops)")
+    d2.add_argument("--recipe", required=True, help="recipe .json or .toml")
+    d2.add_argument("--im4p", action="store_true", help="wrap output as IM4P (needs pyimg4)")
+    d2.add_argument("-o", "--out", required=True)
+    sp.set_defaults(fn=cmd_dt)
 
     sp = sub.add_parser("panic", help="parse & classify an on-disk kernel panic (.ips or text)")
     sp.add_argument("file", nargs="+")

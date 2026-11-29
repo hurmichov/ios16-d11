@@ -74,6 +74,39 @@ def serialize(node: DTNode) -> bytes:
     return bytes(out)
 
 
+def find(root: DTNode, path: str) -> DTNode | None:
+    """Locate a node by '/'-separated child names under root ('' = root)."""
+    node = root
+    for part in path.split("/"):
+        if not part:
+            continue
+        nxt = next((c for c in node.children if c.name == part), None)
+        if nxt is None:
+            return None
+        node = nxt
+    return node
+
+
+def set_prop(node: DTNode, name: str, value: bytes) -> None:
+    node.props[name] = value
+
+
+def set_compatible(node: DTNode, values: list[str]) -> None:
+    node.props["compatible"] = b"".join(v.encode() + b"\0" for v in values)
+
+
+def delete_node(root: DTNode, path: str) -> bool:
+    parent_path, _, leaf = path.rpartition("/")
+    parent = find(root, parent_path)
+    if parent is None:
+        return False
+    for i, c in enumerate(parent.children):
+        if c.name == leaf:
+            del parent.children[i]
+            return True
+    return False
+
+
 @dataclass
 class DTDiff:
     only_a: list[str]

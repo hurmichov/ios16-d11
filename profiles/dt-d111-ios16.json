@@ -1,0 +1,10 @@
+[
+  {"_comment": "Starting template from docs/EVT1_FINDINGS.md. Base = D111 DeviceTree (iOS 15). Paths are '/'-separated child names under root; complete empirically at EVT3.",
+
+   "action": "set-compatible", "path": "", "value": ["D111AP", "iPhone9,4", "AppleARM"]},
+
+  {"action": "set-prop", "path": "charger", "name": "compatible", "value_str": "charger,n88"},
+
+  {"action": "delete-node", "path": "baseband", "optional": true},
+  {"action": "delete-node", "path": "filesystems/fstab/baseband-vol", "optional": true}
+]
