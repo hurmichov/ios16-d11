@@ -208,7 +208,7 @@ def cmd_kernel(a, s: Session) -> int:
 
 
 def _unwrap_dt(raw: bytes) -> bytes:
-    return img4.parse_im4p(raw).payload if raw[:1] == b"\x30" else raw
+    return img4.unwrap_payload(raw)
 
 
 def _wrap_dt(payload: bytes) -> bytes:

@@ -65,6 +65,24 @@ class IM4P:
         return "raw"
 
 
+def unwrap_payload(data: bytes) -> bytes:
+    """Return the (decompressed) payload of an IM4P. Uses pyimg4 when available so
+    lzfse/lzss payloads are handled; falls back to the raw DER payload. Non-IM4P
+    input is returned unchanged."""
+    if data[:1] != b"\x30":  # not a DER SEQUENCE -> assume already a raw payload
+        return data
+    try:
+        import pyimg4
+        im = pyimg4.IM4P(data)
+        pd = im.payload
+        if pd.compression != pyimg4.Compression.NONE:
+            pd.decompress()
+        return bytes(pd.data)
+    except Exception:
+        pass
+    return parse_im4p(data).payload
+
+
 def parse_im4p(data: bytes) -> IM4P:
     tag, off, ln = _read_tlv(data, 0)
     if tag != 0x30:
