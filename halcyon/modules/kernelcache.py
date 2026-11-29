@@ -24,6 +24,9 @@ from halcyon.modules import img4
 
 MH_MAGIC_64 = 0xFEEDFACF
 MH_FILESET = 0x0C
+FAT_MAGIC = b"\xca\xfe\xba\xbe"     # universal binary, big-endian
+FAT_MAGIC_64 = b"\xca\xfe\xba\xbf"
+CPU_ARM64 = 0x0100000C
 LC_SEGMENT_64 = 0x19
 LC_REQ_DYLD = 0x80000000
 LC_FILESET_ENTRY = 0x35 | LC_REQ_DYLD
@@ -63,6 +66,34 @@ class Kernelcache:
 
 # ---------------------------------------------------------------- payload -> macho
 
+def _thin_arm64(data: bytes) -> bytes:
+    """Extract the arm64 slice from a universal (FAT) Mach-O."""
+    is64 = data[:4] == FAT_MAGIC_64
+    nfat = struct.unpack_from(">I", data, 4)[0]
+    off = 8
+    for _ in range(nfat):
+        if is64:
+            cputype, _cs, foff, fsize = struct.unpack_from(">IIQQ", data, off)
+            off += 32
+        else:
+            cputype, _cs, foff, fsize = struct.unpack_from(">IIII", data, off)[:4]
+            off += 20
+        if cputype == CPU_ARM64:
+            sl = data[foff:foff + fsize]
+            if sl[:4] == struct.pack("<I", MH_MAGIC_64):
+                return sl
+    raise KCError("no arm64 slice in universal Mach-O")
+
+
+def _as_macho(raw: bytes) -> bytes | None:
+    """Return a thin arm64 Mach-O from thin or FAT input, else None."""
+    if raw[:4] == struct.pack("<I", MH_MAGIC_64):
+        return raw
+    if raw[:4] in (FAT_MAGIC, FAT_MAGIC_64):
+        return _thin_arm64(raw)
+    return None
+
+
 def _pyimg4_macho(data: bytes) -> bytes | None:
     """Decompress an IM4P with pyimg4 if it's installed. Handles lzfse and lzss
     uniformly and is more reliable than shelling out to the lzfse CLI."""
@@ -78,12 +109,14 @@ def _pyimg4_macho(data: bytes) -> bytes | None:
         raw = bytes(pd.data)
     except Exception:
         return None
-    return raw if raw[:4] == struct.pack("<I", MH_MAGIC_64) else None
+    return _as_macho(raw)
 
 
 def to_macho(data: bytes) -> bytes:
-    if data[:4] == struct.pack("<I", MH_MAGIC_64):
-        return data
+    # already a thin or universal Mach-O (e.g. pre-extracted with pyimg4/lipo)
+    direct = _as_macho(data)
+    if direct is not None:
+        return direct
     if data[:1] == b"\x30":  # DER SEQUENCE -> IM4P
         # Prefer pyimg4 (robust lzfse/lzss); fall back to our parser + lzfse CLI.
         raw = _pyimg4_macho(data)
@@ -92,16 +125,17 @@ def to_macho(data: bytes) -> bytes:
         im = img4.parse_im4p(data)
         kind = im.payload_kind
         if kind == "macho":
-            return im.payload
+            return _as_macho(im.payload) or im.payload
         if kind == "lzfse":
             if not shutil.which("lzfse"):
                 raise KCError("kernelcache is lzfse-compressed; install `lzfse`, "
                               "or `pip install pyimg4` in the venv")
             p = subprocess.run(["lzfse", "-decode"], input=im.payload, capture_output=True)
-            if p.returncode != 0 or p.stdout[:4] != struct.pack("<I", MH_MAGIC_64):
+            macho = _as_macho(p.stdout) if p.returncode == 0 else None
+            if macho is None:
                 raise KCError("lzfse decode failed; install pyimg4 (pip install pyimg4) "
                               "or pre-extract with `pyimg4 im4p extract -i <kc> -o <raw>`")
-            return p.stdout
+            return macho
         if kind == "lzss":
             raise KCError("legacy complzss kernelcache; install pyimg4 to decompress it")
         raise KCError(f"unexpected IM4P payload kind: {kind}")
