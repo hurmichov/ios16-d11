@@ -59,17 +59,38 @@ else
     todo "no large OS dmg found — the 16 OS may be split across Cryptex dmgs; inspect $OUT/Firmware"
 fi
 
-say "3. Swap in D111 components we have built"
+say "3. Swap in D111 components"
+mkdir -p "$OUT/Firmware/all_flash"
+# DeviceTree: use the supplied one, else build it for real from the base 15.8.8 IPSW.
+DST="$OUT/Firmware/all_flash/DeviceTree.d111ap.im4p"
 if [ -n "$DT" ] && [ -f "$DT" ]; then
-    DST="$OUT/Firmware/all_flash/DeviceTree.d111ap.im4p"
-    mkdir -p "$(dirname "$DST")"; cp "$DT" "$DST"; info "DeviceTree -> $DST"
-else todo "DeviceTree not supplied (--dt). Build it: halcyon dt merge ... --im4p"; fi
+    cp "$DT" "$DST"; info "DeviceTree (supplied) -> $DST"
+elif command -v python3 >/dev/null 2>&1 && python3 -c 'import halcyon' 2>/dev/null; then
+    info "building DeviceTree for D111 from base (halcyon dt merge) ..."
+    tmp="$(mktemp -d)"
+    if unzip -o "$BASE" 'Firmware/all_flash/DeviceTree.d111ap.im4p' -d "$tmp" >/dev/null 2>&1 \
+       && python3 -m halcyon dt merge --base "$tmp/Firmware/all_flash/DeviceTree.d111ap.im4p" \
+                  --recipe profiles/dt-d111-ios16.json --im4p -o "$DST" >/dev/null; then
+        info "DeviceTree built -> $DST"
+    else
+        todo "auto DeviceTree build failed — run halcyon dt merge manually"
+    fi
+    rm -rf "$tmp"
+else
+    todo "DeviceTree not built (need halcyon venv active). halcyon dt merge ... --im4p"
+fi
+# KernelCache: supplied (patched/relinked) preferred; else stage the donor 16 kernel as a baseline.
 if [ -n "$KC" ] && [ -f "$KC" ]; then
-    cp "$KC" "$OUT/kernelcache.release.d111"; info "kernelcache -> kernelcache.release.d111"
-else todo "kernelcache not supplied (--kc). Build it: patch+relink the 16 kernel for D111"; fi
+    cp "$KC" "$OUT/kernelcache.release.d111"; info "kernelcache (supplied, patched) -> kernelcache.release.d111"
+elif ls "$OUT"/kernelcache.release.* >/dev/null 2>&1; then
+    info "baseline: donor 16 kernelcache present ($(ls "$OUT"/kernelcache.release.* | head -1 | xargs basename)) — UNPATCHED"
+    todo "replace with a D111-patched+relinked kernel (halcyon kernel patch / relink)"
+else
+    todo "no kernelcache — build patch+relink for D111"
+fi
 if [ -n "$TC" ] && [ -f "$TC" ]; then
     cp "$TC" "$OUT/Firmware/d111.trustcache"; info "trustcache -> Firmware/d111.trustcache"
-else todo "trustcache not supplied (--tc). Build it: halcyon trustcache build --im4p"; fi
+else todo "trustcache not supplied (--tc). Build it after binaries exist: halcyon trustcache build --im4p"; fi
 
 say "4. RootFS / identity — RESEARCH (device-driven, not automatable blindly)"
 todo "BuildManifest: add/retarget a D111 (iPhone9,4 d111ap) build identity so turdus"
