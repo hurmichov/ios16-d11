@@ -29,6 +29,24 @@ D111 / A10. Загрузочный движок — **turdus merula**, встр�
 
 USB устройства turdus-pongoOS: `0x05AC:0x4141`.
 
+## turdusra1n — реальные флаги (v1.3), важно для A10
+
+У нас turdus_m3rula v1.3. ВАЖНО: захват блока (`-g/--get-block`, `-C/--load-shcblock`,
+`-P/--load-pteblock`) и SEPROM-гонка — это **A9(X) only**. **A10(X) идёт иначе:**
+
+```
+./turdusra1n -t <iBoot.img4> -i <sep.img4> -p <sep.im4p>     # tethered-boot A10
+```
+Полезные флаги: `-k`/`--override-pongo`, `-K`/`--override-kpf` (подсунуть свои pongo/KPF-модули),
+`-e`/`--extra-bootargs`, `-V` verbose, `-S` sigcheck-patch. Безопасные частичные режимы:
+`-D` (pwned DFU), `-E` (выход после загрузки pongo), `-X` (только SEP-эксплойт, выход),
+`-x` (SEP + патч ядра, без бута). USB pongo у turdus: `0x05AC:0x4141`.
+
+Значит для D111 нам нужны **iBoot.img4 + sep.img4 + sep.im4p** (из прошивки, персонализованные),
+а свои патчи ядра/модули подаём через `-K`/`-k`. Это и есть A10-примитив, который yigitzra1n
+(A9) оборачивает своим `engine_boot`. Каталог `image4/` в архиве turdus может содержать образцы —
+проверить `ls image4 block`, `cat hash.txt`.
+
 ## Поток prepare / install (A9, для ориентира)
 
 - `prepare`: fetch 3 IPSW → `build_all.sh` → `02_patch_engine.py` (патчит turdus в `build/engine`)
