@@ -440,17 +440,21 @@ def test_panic_text(tmp_path):
 def test_build_profile(ipsws, tmp_path):
     t, d = ipsws
     prof = tmp_path / "p.toml"
+    recipe = tmp_path / "rec.json"
+    recipe.write_text('[{"action":"set-compatible","path":"","value":["D111AP","iPhone9,4","AppleARM"]}]')
     prof.write_text(f'''name="t"\ntarget="iPhone9,2"\n
 [inputs.base]\npath="{t}"\nversion="15.8.3"\n[inputs.donor]\npath="{d}"\n
 [[steps]]\nrun="verify-inputs"\n
 [[steps]]\nrun="extract"\ninput="base"\nboard="d11ap"\ncomponents=["DeviceTree"]\n
 [[steps]]\nrun="extract"\ninput="donor"\nboard="j171ap"\ncomponents=["DeviceTree"]\n
 [[steps]]\nrun="dt-diff"\na="base:DeviceTree"\nb="donor:DeviceTree"\n
+[[steps]]\nrun="dt-merge"\na="base:DeviceTree"\nrecipe="{recipe}"\n
 [[steps]]\nrun="kernel-patch"\n''')
     assert cli.main(["--home", str(tmp_path / "h"), "build", str(prof), "--workdir", str(tmp_path / "w")]) == 0
     rc = cli.main(["--home", str(tmp_path / "h"), "build", str(prof), "--workdir", str(tmp_path / "w2"), "--no-dry-run"])
     assert rc == 4  # stops at the unimplemented kernel-patch step
     assert (tmp_path / "w2/reports/dt-diff.json").exists()
+    assert (tmp_path / "w2/out/DeviceTree.d111ap.dt").exists()  # dt-merge ran before the stub
 
 
 def test_cli_smoke(ipsws, tmp_path, capsys):

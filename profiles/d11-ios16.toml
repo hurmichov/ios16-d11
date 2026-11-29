@@ -46,6 +46,12 @@ run = "kext-diff"
 a   = "base:KernelCache"
 b   = "donor_soc:KernelCache"
 
+# ---- DeviceTree merge (real step): base D111 + targeted recipe
+[[steps]]
+run    = "dt-merge"
+a      = "base:DeviceTree"
+recipe = "profiles/dt-d111-ios16.json"
+
 # ---- EVT2+ (stubs: dry-run shows the plan, a real run stops here with a clear error)
 [[steps]]
 run = "kernel-patch"

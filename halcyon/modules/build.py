@@ -131,6 +131,22 @@ def _kext_diff(ctx: Context, args: dict) -> dict:
             "only_b": len(d.only_b), "common": len(d.common)}
 
 
+@step("dt-merge")
+def _dt_merge_step(ctx: Context, args: dict) -> dict:
+    """args: a=<input:DeviceTree>, recipe=<path> — apply a DeviceTree recipe to the base."""
+    if ctx.dry_run:
+        return {"planned": True, "recipe": args.get("recipe")}
+    from halcyon.modules import dtmerge, img4
+    base_dt = img4.unwrap_payload(ctx.artifacts[args["a"]].read_bytes())
+    ops = dtmerge.load_recipe(Path(args["recipe"]))
+    out, oplog = dtmerge.merge_bytes(base_dt, None, ops)
+    dest = ctx.workdir / "out" / "DeviceTree.d111ap.dt"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(out)
+    ctx.artifacts["dt:merged"] = dest
+    return {"output": str(dest.relative_to(ctx.workdir)), "ops": len(oplog)}
+
+
 def _todo(name: str, stage: str) -> StepFn:
     def fn(ctx: Context, args: dict) -> dict:
         if ctx.dry_run:
@@ -140,7 +156,7 @@ def _todo(name: str, stage: str) -> StepFn:
     return fn
 
 
-for _n, _s in (("kernel-patch", "EVT2"), ("kext-relink", "EVT2"), ("dt-merge", "EVT2"),
+for _n, _s in (("kernel-patch", "EVT2"), ("kext-relink", "EVT2"),
                ("trustcache", "EVT2"), ("ramdisk", "EVT2"), ("rootfs-assemble", "EVT2/EVT4"),
                ("bootchain", "EVT3")):
     STEPS[_n] = _todo(_n, _s)
